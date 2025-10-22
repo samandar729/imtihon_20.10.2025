@@ -62,6 +62,7 @@ class Market:
         self.manzil = manzil
         self.baza = []
         self.xodimlar = []
+        self.kartalar=[]
         self.foydalanuvchilar = []
         self.market_balans = 0
 
@@ -116,6 +117,28 @@ class Market:
         conn.commit()
         print(f"{ism} yangi sotuvchi sifatida qo'shildi.")
 
+    def xaridor_qoshsish(self):
+        print("\n=== Yangi xaridor ro'yxatdan o'tmoqda ===")
+        name = input("Ism: ")
+        login = input("Login: ")
+        parol = input("Parol: ")
+        tel = input("Telefon: ")
+        balans = int(input("Balans: "))
+        pin = input("PIN: ")
+        raqam = input("Karta raqami: ")
+        karta = Karta(name, tel, pin, balans, "faol", raqam)
+        self.kartalar.append(karta)
+        cursor.execute("insert into karta(name, tel, pin, balans, raqam) values ( %s, %s, %s, %s, %s)",
+                       (name, tel, pin, balans, raqam))
+        conn.commit()
+        odam = Odam(name, login, parol, tel)
+        self.foydalanuvchilar.append(odam)
+        cursor.execute("insert into xaridor (name,login,parol,tel ) values (%s, %s, %s, %s)",
+                       (name, login, parol, tel))
+        conn.commit()
+        print(f"{name} ro'yxatdan o'tdi!")
+
+
     def sotuvlar_royxati(self):
         print("\n===== Sotuvlar ro'yxati =====")
         xaridorlar = [x for x in self.foydalanuvchilar if x.oldim]
@@ -140,12 +163,44 @@ CREATE TABLE IF NOT EXISTS mahsulotlar(
 );
 """)
 cursor.execute("""
+CREATE TABLE IF NOT EXISTS xaridor(
+    id serial primary key,
+    name varchar(50),
+    login VARCHAR(50),
+    parol VARCHAR(50),
+    tel VARCHAR(20)
+);
+""")
+
+cursor.execute("""
+create table if not exists karta(
+    name varchar(50),
+    tel varchar(20),
+    pin varchar(10),
+    balans int,
+    holati varchar(10),
+    raqam varchar(50)
+);
+""")
+cursor.execute("""
 CREATE TABLE IF NOT EXISTS xodimlar(
     id SERIAL PRIMARY KEY,
     ism VARCHAR(100),
     login VARCHAR(50),
     parol VARCHAR(50),
     tel VARCHAR(20)
+);
+""")
+
+# 🔹 YANGI SAVATCHADA JADVAL
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS savatchada(
+    id SERIAL PRIMARY KEY,
+    ismi VARCHAR(50),
+    mahsulot_nomi VARCHAR(100),
+    kg INT,
+    narxi INT,
+    jami INT
 );
 """)
 conn.commit()
@@ -169,19 +224,8 @@ def hammasi():
         print("0. Chiqish")
         tanlov = input("Tanlang: ")
         if tanlov == "2":
-            print("\n=== Yangi xaridor ro'yxatdan o'tmoqda ===")
-            name = input("Ism: ")
-            login = input("Login: ")
-            parol = input("Parol: ")
-            tel = input("Telefon: ")
-            balans = int(input("Balans: "))
-            pin = input("PIN: ")
-            raqam = input("Karta raqami: ")
-            karta = Karta(name, tel, pin, balans, "faol", raqam)
-            odam = Odam(name, login, parol, tel)
-            odam.karta.append(karta)
-            s.foydalanuvchilar.append(odam)
-            print(f"{name} ro'yxatdan o'tdi!")
+            s.xaridor_qoshsish()
+
         elif tanlov == "1":
             while True:
                 tur = input("\n1. Sotuvchi\n2. Xaridor\n0. Orqaga\nTanlang: ")
@@ -227,6 +271,14 @@ def hammasi():
                                     if g <= mahsulot[2]:
                                         summa = g * mahsulot[3]
                                         foydalanuvchi.savatcha.append(Mahsulotlar(mahsulot[1], g, summa))
+
+                                        # 🔹 SAVATCHADA JADVALGA QO‘SHISH
+                                        cursor.execute(
+                                            "INSERT INTO savatchada (ismi, mahsulot_nomi, kg, narxi, jami) VALUES (%s, %s, %s, %s, %s)",
+                                            (foydalanuvchi.name, mahsulot[1], g, mahsulot[3], summa)
+                                        )
+                                        conn.commit()
+
                                         yangi_kg = mahsulot[2] - g
                                         if yangi_kg == 0:
                                             cursor.execute("DELETE FROM mahsulotlar WHERE id=%s", (mahsulot[0],))
@@ -245,17 +297,24 @@ def hammasi():
                                 umumiy = sum(i.narxi for i in foydalanuvchi.savatcha)
                                 print(f"To'lov summasi: {umumiy} so'm")
                                 pin = input("PIN kiriting: ")
+
                                 if pin == karta.pin:
                                     if karta.balans >= umumiy:
                                         karta.balans -= umumiy
                                         s.market_balans += umumiy
                                         foydalanuvchi.oldim.extend(foydalanuvchi.savatcha)
+
+                                        # 🔹 Savatchadagi mahsulotlarni DB dan o‘chiramiz
+                                        cursor.execute("DELETE FROM savatchada WHERE ismi = %s", (foydalanuvchi.name,))
+                                        conn.commit()
+
                                         foydalanuvchi.savatcha.clear()
                                         print(f"To'lov amalga oshirildi! Qolgan balans: {karta.balans} so'm")
                                     else:
                                         print("Balans yetarli emas!")
                                 else:
                                     print("PIN noto'g'ri!")
+
                             elif t == "0":
                                 break
         elif tanlov == "0":
